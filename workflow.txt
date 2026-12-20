@@ -1,0 +1,8 @@
+1. config.py
+
+2. agent.py
+=> create langgraph agent who can use tools (search , rag , calculator)
+
+3. tools.py
+
+4. Database.py -> schema defined
