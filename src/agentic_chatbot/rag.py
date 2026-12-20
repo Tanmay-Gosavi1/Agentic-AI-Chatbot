@@ -1,5 +1,3 @@
-from unittest import result
-
 from langchain_chroma import Chroma
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_community.document_loaders import PyMuPDFLoader , TextLoader , Docx2txtLoader
@@ -57,7 +55,7 @@ def add_document_to_rag(file_path : str , thread_id : str):
 
     # Metadata enrichment
     for c in chunks : 
-        c.metadata['source_name'] = Path(__file__).name ,
+        c.metadata['source_name'] = Path(file_path).name 
         c.metadata['thread_id'] = thread_id
 
     print(f"{len(chunks)} created from the uploaded pdf")
@@ -74,7 +72,7 @@ def retrieve_from_rag(query : str , thread_id : str , k : int ) :
     docs = vectorStore.similarity_search(
         query=query ,
         k=k ,
-        filter={"thread_id" == thread_id}
+        filter={"thread_id" : thread_id}
     )
 
     if not docs : 
@@ -84,6 +82,6 @@ def retrieve_from_rag(query : str , thread_id : str , k : int ) :
 
     for i , d in enumerate(docs , start =1 ):
         source = d.metadata.get("source_name", "Uploaded document")
-        result.append(f"[Source : {source}] \nContent : {d.page_content}")
+        results.append(f"[Source : {source}] \nContent : {d.page_content}")
 
     return "\n\n".join(results)
