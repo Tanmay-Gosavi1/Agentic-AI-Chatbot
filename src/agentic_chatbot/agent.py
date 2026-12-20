@@ -1,6 +1,7 @@
 import sqlite3
 from pathlib import Path
 from dotenv import load_dotenv
+from langchain.messages import SystemMessage
 from langchain_core.prompts import PromptTemplate
 from langgraph.graph import StateGraph , START , END, add_messages
 from langchain_google_genai import ChatGoogleGenerativeAI
@@ -12,6 +13,7 @@ from langgraph.prebuilt import ToolNode , tools_condition
 from langgraph.checkpoint.sqlite import SqliteSaver
 from agentic_chatbot.tools import tools
 from config import DEFAULT_LLM_MODEL
+from datetime import datetime 
 
 os.environ['SSL_CERT_FILE'] = certifi.where()
 os.environ['REQUESTS_CA_BUNDLE'] = certifi.where()
@@ -31,8 +33,11 @@ ALLOWED_MODELS = {
     "gemini-3.5-flash-lite"
 }
 
+todays_date = datetime.utcnow()
 SYSTEM_PROMPT = """
-You are a helpful Agentic AI assistant named BappyGPT similar to ChatGPT.
+You are a helpful Agentic AI assistant.
+
+Today's date is {todays_date}
 
 You can:
 1. Answer normal questions.
@@ -81,7 +86,7 @@ def build_agent(model_name : str) :
     llm_with_tools = llm.bind_tools(tools=tools)
 
     def chat_node(state : ChatState) -> ChatState :
-        messages = [SYSTEM_PROMPT + state['messages']]
+        messages = [SystemMessage(content=SYSTEM_PROMPT)] + state['messages']
         response = llm_with_tools.invoke(messages)
 
         return {
@@ -98,7 +103,7 @@ def build_agent(model_name : str) :
     builder.add_node('tools' , tool_node)
 
     builder.add_edge(START , 'chat_node')
-    builder.add_edge('chat_node' , tools_condition)
+    builder.add_conditional_edges('chat_node' , tools_condition)
     builder.add_edge('tools' , 'chat_node')
 
     conn = sqlite3.connect(
