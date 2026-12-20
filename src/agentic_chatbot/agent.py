@@ -1,0 +1,112 @@
+import sqlite3
+from pathlib import Path
+from dotenv import load_dotenv
+from langchain_core.prompts import PromptTemplate
+from langgraph.graph import StateGraph , START , END, add_messages
+from langchain_google_genai import ChatGoogleGenerativeAI
+from typing import Annotated, TypedDict , List , Dict 
+from langchain_core.messages import BaseMessage , AIMessage , HumanMessage
+import os 
+import certifi
+from langgraph.prebuilt import ToolNode , tools_condition
+from langgraph.checkpoint.sqlite import SqliteSaver
+from agentic_chatbot.tools import tools
+from config import DEFAULT_LLM_MODEL
+
+os.environ['SSL_CERT_FILE'] = certifi.where()
+os.environ['REQUESTS_CA_BUNDLE'] = certifi.where()
+
+load_dotenv()
+
+Path("data").mkdir(exist_ok=True)
+
+# State of workflow
+class ChatState(TypedDict) : 
+    messages : Annotated[List[BaseMessage] , add_messages]
+
+# Multiple AI Models
+ALLOWED_MODELS = {
+    "gemini-3.5-flash" ,
+    "gemini-2.5-pro" ,
+    "gemini-3.5-flash-lite"
+}
+
+SYSTEM_PROMPT = """
+You are a helpful Agentic AI assistant named BappyGPT similar to ChatGPT.
+
+You can:
+1. Answer normal questions.
+2. Use tools when needed.
+3. Search uploaded documents using the RAG tool.
+4. Search the web for latest/current information using Tavily Search.
+5. Remember important user information using the memory tool.
+6. Recall memory when useful.
+7. Use calculator for math.
+
+Rules:
+- If the user asks about latest news, current events, recent updates, today's information, current prices, current people, current versions, new releases, or anything time-sensitive, use Tavily Search.
+- If the user asks about an uploaded document, use search_uploaded_documents.
+- If the user asks you to remember something, use remember_this.
+- If the user asks about previous preferences or saved facts, use recall_memory.
+- Use calculator for math questions.
+- When using web search, summarize clearly and mention that the answer is based on web search results.
+- Be clear, helpful, and concise.
+"""
+
+def normalize_model_name(model_name : str) -> str :
+    """
+    Validates model's name provided
+    """
+    model_name = model_name.strip().lower()
+
+    if not model_name : 
+        return DEFAULT_LLM_MODEL
+
+    if model_name not in ALLOWED_MODELS :
+        return DEFAULT_LLM_MODEL
+
+    return model_name
+    
+def build_agent(model_name : str) : 
+    """
+    Build one langraph agent for selected Gemini model
+    """
+
+    selected_model = normalize_model_name(model_name)
+    llm = ChatGoogleGenerativeAI(
+        model = selected_model ,
+        streaming = True
+    )
+
+    llm_with_tools = llm.bind_tools(tools=tools)
+
+    def chat_node(state : ChatState) -> ChatState :
+        messages = [SYSTEM_PROMPT + state['messages']]
+        response = llm_with_tools.invoke(messages)
+
+        return {
+            'messages' : [response]
+            # 'messages' : [response.content]
+        } 
+
+    tool_node = ToolNode(tools)
+
+    # Graph 
+    builder = StateGraph(ChatState)
+
+    builder.add_node('chat_node' , chat_node)
+    builder.add_node('tools' , tool_node)
+
+    builder.add_edge(START , 'chat_node')
+    builder.add_edge('chat_node' , tools_condition)
+    builder.add_edge('tools' , 'chat_node')
+
+    conn = sqlite3.connect(
+        "data/langgraph.checkpoints.sqlite",
+        check_same_thread=False
+    )
+    checkpointer = SqliteSaver(conn)
+
+    graph = builder.compile(checkpointer=checkpointer)
+
+    return graph
