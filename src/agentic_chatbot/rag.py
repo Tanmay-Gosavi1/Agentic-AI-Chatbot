@@ -24,27 +24,33 @@ vectorStore = Chroma(
 ALLOWED_EXTENSION = {
     '.pdf',
     '.docx',
-    '.txt'
+    '.txt',
+    '.md',
+    '.py',
+    '.csv'
 }
 
 def load_text(file_path : str) -> str : 
     path = Path(file_path)
     suffix = path.suffix.lower()
     if suffix not in ALLOWED_EXTENSION : 
-        raise ValueError("Unsupported file type. Only .pdf , .docs and .txt supported!")
+        raise ValueError("Unsupported file type. Only PDF, DOCX, TXT, MD, PY, and CSV files are supported.")
 
     if suffix == ".pdf" : 
-        loader = PyMuPDFLoader(path)
+        loader = PyMuPDFLoader(str(path))
     elif suffix == ".docx" : 
-        loader = Docx2txtLoader(path)
+        loader = Docx2txtLoader(str(path))
     else :
-        loader = TextLoader(path , encoding='utf-8')
+        loader = TextLoader(str(path) , encoding='utf-8')
 
     raw_text = loader.load()
     return raw_text
 
 def add_document_to_rag(file_path : str , thread_id : str):
     raw_docs = load_text(file_path)
+
+    if not raw_docs or not any(doc.page_content.strip() for doc in raw_docs):
+        raise ValueError("No readable text found in the uploaded document.")
 
     splitter = RecursiveCharacterTextSplitter(
         chunk_size = CHUNK_SIZE ,
@@ -53,21 +59,24 @@ def add_document_to_rag(file_path : str , thread_id : str):
 
     chunks = splitter.split_documents(raw_docs)
 
+    if not chunks:
+        raise ValueError("Document did not produce any text chunks.")
+
     # Metadata enrichment
     for c in chunks : 
         c.metadata['source_name'] = Path(file_path).name 
         c.metadata['thread_id'] = thread_id
 
-    print(f"{len(chunks)} created from the uploaded pdf")
+    print(f"Created {len(chunks)} chunks from {Path(file_path).name}")
 
     vectorStore.add_documents(chunks)
 
     return {
-        "file_name" : Path(__file__).name,
+        "filename" : Path(file_path).name,
         "chunks" : int(len(chunks))
     }
 
-def retrieve_from_rag(query : str , thread_id : str , k : int ) : 
+def retrieve_from_rag(query : str , thread_id : str , k : int = 3 ) : 
 
     docs = vectorStore.similarity_search(
         query=query ,

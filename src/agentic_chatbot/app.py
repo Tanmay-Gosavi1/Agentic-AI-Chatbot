@@ -99,7 +99,7 @@ async def upload_document(
     try:
         allowed_extensions = [".pdf", ".docx", ".txt", ".md", ".py", ".csv"]
 
-        filename = file.filename or "uploaded_file"
+        filename = Path(file.filename or "uploaded_file").name
         suffix = Path(filename).suffix.lower()
 
         if suffix not in allowed_extensions:
